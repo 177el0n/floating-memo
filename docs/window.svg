@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 760 360" font-family="-apple-system, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', Meiryo, sans-serif">
+  <rect width="760" height="360" fill="#ffffff"/>
+
+  <!-- メモのウィンドウ -->
+  <g transform="translate(30,40)">
+    <rect width="300" height="250" rx="10" fill="#ffffff" stroke="#b9c2cf" stroke-width="1.5"/>
+    <rect width="300" height="26" rx="10" fill="#eceef2"/>
+    <rect y="16" width="300" height="10" fill="#eceef2"/>
+    <circle cx="16" cy="13" r="5" fill="#ff5f57"/>
+    <text x="150" y="18" font-size="13" text-anchor="middle" fill="#444">メモ</text>
+    <text x="16" y="56" font-size="15" fill="#222">今日やること</text>
+    <text x="16" y="82" font-size="15" fill="#222">・過去問 20分</text>
+    <text x="16" y="108" font-size="15" fill="#222">・アプリのREADMEを書く</text>
+    <line x1="0" y1="212" x2="300" y2="212" stroke="#e1e4e9"/>
+    <rect x="14" y="224" width="14" height="14" rx="3" fill="#2f7cf6"/>
+    <path d="M17 231 l3 3 l6 -7" stroke="#fff" stroke-width="2" fill="none"/>
+    <text x="34" y="236" font-size="13" fill="#222">常についてくる</text>
+    <rect x="150" y="224" width="14" height="14" rx="3" fill="#2f7cf6"/>
+    <path d="M153 231 l3 3 l6 -7" stroke="#fff" stroke-width="2" fill="none"/>
+    <text x="170" y="236" font-size="13" fill="#222">常に前面</text>
+  </g>
+  <text x="180" y="320" font-size="14" text-anchor="middle" fill="#555">メモの下のスイッチで、すぐにオンオフ</text>
+  <text x="180" y="340" font-size="13" text-anchor="middle" fill="#888">文字は自動で保存されます</text>
+
+  <!-- メニューバー -->
+  <g transform="translate(390,20)">
+    <rect width="340" height="24" fill="#eceef2"/>
+    <rect x="296" y="3" width="26" height="18" rx="4" fill="#cfd6e2"/>
+    <rect x="303" y="7" width="12" height="10" rx="2" fill="none" stroke="#333" stroke-width="1.5"/>
+    <line x1="306" y1="11" x2="312" y2="11" stroke="#333" stroke-width="1.2"/>
+    <line x1="306" y1="14" x2="311" y2="14" stroke="#333" stroke-width="1.2"/>
+    <rect x="70" y="30" width="262" height="252" rx="8" fill="#fbfbfc" stroke="#c9ced6"/>
+    <g font-size="13" fill="#222">
+      <text x="86" y="54">メモを隠す</text>
+      <line x1="78" y1="66" x2="324" y2="66" stroke="#e1e4e9"/>
+      <path d="M80 82 l4 4 l7 -9" stroke="#2f7cf6" stroke-width="2" fill="none"/><text x="96" y="88">常についてくる（全デスクトップ・</text>
+      <text x="96" y="104">フルスクリーン）</text>
+      <path d="M96 122 l4 4 l7 -9" stroke="#2f7cf6" stroke-width="2" fill="none"/><text x="112" y="128">マウスのある画面へ移動する</text>
+      <path d="M80 146 l4 4 l7 -9" stroke="#2f7cf6" stroke-width="2" fill="none"/><text x="96" y="152">常に前面に表示</text>
+      <line x1="78" y1="164" x2="324" y2="164" stroke="#e1e4e9"/>
+      <text x="96" y="186">文字を大きく</text>
+      <text x="96" y="208">文字を小さく</text>
+      <line x1="78" y1="220" x2="324" y2="220" stroke="#e1e4e9"/>
+      <text x="96" y="242">保存場所を開く</text>
+      <text x="96" y="266">終了</text>
+    </g>
+  </g>
+  <text x="560" y="330" font-size="14" text-anchor="middle" fill="#555">メニューバーのアイコンからも同じ設定ができます</text>
+</svg>
