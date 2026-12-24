@@ -27,6 +27,27 @@ final class MemoPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// トラックパッドのピンチ（2本指で広げる・つまむ）で文字の大きさを変える
+    private var pinchAmount: CGFloat = 0
+    private let pinchStep: CGFloat = 0.06
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .magnify {
+            if event.phase == .began { pinchAmount = 0 }
+            pinchAmount += event.magnification
+            while pinchAmount >= pinchStep {
+                pinchAmount -= pinchStep
+                _ = NSApp.sendAction(#selector(AppDelegate.fontStepUp(_:)), to: NSApp.delegate, from: self)
+            }
+            while pinchAmount <= -pinchStep {
+                pinchAmount += pinchStep
+                _ = NSApp.sendAction(#selector(AppDelegate.fontStepDown(_:)), to: NSApp.delegate, from: self)
+            }
+            return
+        }
+        super.sendEvent(event)
+    }
+
     /// このアプリにはメニューバーの「編集」メニューがないので、⌘C / ⌘V などをここで処理する
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -355,6 +376,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     @objc func fontBigger(_ sender: Any?) { setFont(fontSize + 2) }
     @objc func fontSmaller(_ sender: Any?) { setFont(fontSize - 2) }
     @objc func fontReset(_ sender: Any?) { setFont(defaultFontSize) }
+    // ピンチ用（1ポイントずつ）
+    @objc func fontStepUp(_ sender: Any?) { setFont(fontSize + 1) }
+    @objc func fontStepDown(_ sender: Any?) { setFont(fontSize - 1) }
 
     @objc func toggleAssist(_ sender: Any?) {
         markdownAssist = !markdownAssist
@@ -364,7 +388,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     func setFont(_ size: CGFloat) {
         fontSize = min(max(size, 10), 40)
         textView.font = NSFont.systemFont(ofSize: fontSize)
-        if previewMode { reloadPreview() }
+        if previewMode {
+            // ピンチ中に何度も読み込み直さないよう、少し待ってから表示し直す
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(reloadPreview), object: nil)
+            perform(#selector(reloadPreview), with: nil, afterDelay: 0.12)
+        }
     }
 
     @objc func openSaveFolder(_ sender: Any?) {
@@ -410,7 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         updateControls()
     }
 
-    func reloadPreview() {
+    @objc func reloadPreview() {
         let html = Markdown.page(body: Markdown.toHTML(textView.string), fontSize: fontSize)
         webView.loadHTMLString(html, baseURL: nil)
     }
