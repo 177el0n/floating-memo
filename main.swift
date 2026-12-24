@@ -1,7 +1,9 @@
 // FloatingMemo — どのデスクトップ・フルスクリーンにもついてくる、前面固定できるメモ
+// Markdown で書いて、プレビューで見られます（Markdown の変換は Markdown.swift）。
 // ビルド方法は README.md / build.sh を見てください。
 
 import AppKit
+import WebKit
 
 // MARK: - 設定の名前
 
@@ -10,6 +12,7 @@ enum Keys {
     static let onTop = "alwaysOnTop"            // 常に前面
     static let followScreen = "followMouseScreen" // マウスのある画面（ディスプレイ）へ移動
     static let fontSize = "fontSize"
+    static let previewMode = "previewMode"      // プレビュー表示中かどうか
 }
 
 func clamp01(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
@@ -34,6 +37,9 @@ final class MemoPanel: NSPanel {
             case "z":
                 let action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
                 return NSApp.sendAction(action, to: nil, from: self)
+            case "e":
+                // ⌘E で 編集 ⇄ プレビュー
+                return NSApp.sendAction(#selector(AppDelegate.toggleMode(_:)), to: NSApp.delegate, from: self)
             case "w":
                 orderOut(nil)
                 return true
@@ -47,10 +53,14 @@ final class MemoPanel: NSPanel {
 
 // MARK: - アプリ本体
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSWindowDelegate, NSMenuDelegate, WKNavigationDelegate {
     var panel: MemoPanel!
     var textView: NSTextView!
+    var textScroll: NSScrollView!
+    var webView: WKWebView!
+    var modeControl: NSSegmentedControl!
     var statusItem: NSStatusItem!
+    var previewItem: NSMenuItem!
 
     var showItem: NSMenuItem!
     var followItem: NSMenuItem!
@@ -75,18 +85,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         get { defaults.bool(forKey: Keys.followScreen) }
         set { defaults.set(newValue, forKey: Keys.followScreen) }
     }
+    var previewMode: Bool {
+        get { defaults.bool(forKey: Keys.previewMode) }
+        set { defaults.set(newValue, forKey: Keys.previewMode) }
+    }
     var fontSize: CGFloat {
         get { CGFloat(defaults.double(forKey: Keys.fontSize)) }
         set { defaults.set(Double(newValue), forKey: Keys.fontSize) }
     }
 
-    /// メモの保存先: ~/Library/Application Support/FloatingMemo/memo.txt
-    lazy var saveURL: URL = {
+    /// メモの保存先: ~/Library/Application Support/FloatingMemo/memo.md
+    lazy var saveDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("FloatingMemo", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("memo.txt")
+        return dir
     }()
+    lazy var saveURL: URL = saveDir.appendingPathComponent("memo.md")
+    /// 前のバージョンの保存先（あれば最初の1回だけ読み込む）
+    lazy var oldSaveURL: URL = saveDir.appendingPathComponent("memo.txt")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         defaults.register(defaults: [
@@ -94,10 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             Keys.onTop: true,
             Keys.followScreen: true,
             Keys.fontSize: 15.0,
+            Keys.previewMode: false,
         ])
         buildPanel()
         buildStatusItem()
         applySettings()
+        applyMode()
         showPanel()
     }
 
@@ -108,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     // MARK: ウィンドウを作る
 
     func buildPanel() {
-        let rect = NSRect(x: 0, y: 0, width: 320, height: 260)
+        let rect = NSRect(x: 0, y: 0, width: 380, height: 300)
         panel = MemoPanel(contentRect: rect,
                           styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
                           backing: .buffered,
@@ -117,22 +136,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false        // 他のアプリを使っていても消えない
         panel.becomesKeyOnlyIfNeeded = false
-        panel.minSize = NSSize(width: 200, height: 120)
+        panel.minSize = NSSize(width: 360, height: 140)
         panel.delegate = self
 
         // 文字を書く場所
         let scroll = NSTextView.scrollableTextView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.hasVerticalScroller = true
+        textScroll = scroll
         textView = scroll.documentView as? NSTextView
         textView.isRichText = false
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
         textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.font = NSFont.systemFont(ofSize: fontSize)
         textView.string = loadText()
         textView.delegate = self
+
+        // プレビュー（Markdown を見やすく表示する）
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.navigationDelegate = self
+        webView.isHidden = true
+
+        // 編集 ⇄ プレビューの切り替え
+        modeControl = NSSegmentedControl(labels: ["編集", "プレビュー"], trackingMode: .selectOne,
+                                         target: self, action: #selector(modeChanged(_:)))
+        modeControl.controlSize = .small
+        modeControl.font = NSFont.systemFont(ofSize: 11)
+        modeControl.toolTip = "⌘E でも切り替えられます"
 
         // 下のスイッチ（メニューバーと同じ設定）
         followCheck = NSButton(checkboxWithTitle: "常についてくる", target: self, action: #selector(toggleFollow(_:)))
@@ -140,22 +176,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         followCheck.font = NSFont.systemFont(ofSize: 12)
         onTopCheck.font = NSFont.systemFont(ofSize: 12)
 
-        let bar = NSStackView(views: [followCheck, onTopCheck])
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let bar = NSStackView(views: [modeControl, spacer, followCheck, onTopCheck])
         bar.orientation = .horizontal
-        bar.spacing = 16
+        bar.distribution = .fill
+        bar.spacing = 12
         bar.edgeInsets = NSEdgeInsets(top: 4, left: 10, bottom: 6, right: 10)
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         let content = NSView(frame: rect)
         content.addSubview(scroll)
+        content.addSubview(webView)
         content.addSubview(bar)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: content.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            webView.topAnchor.constraint(equalTo: content.topAnchor),
+            webView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: bar.topAnchor),
             bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            bar.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor),
+            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         panel.contentView = content
@@ -164,6 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         _ = panel.setFrameAutosaveName("FloatingMemoPanel")
         if !panel.setFrameUsingName("FloatingMemoPanel") {
             panel.center()
+        }
+        // 前のバージョンで小さく保存されていたら、ボタンが収まる幅に広げる
+        if panel.frame.width < panel.minSize.width {
+            var frame = panel.frame
+            frame.size.width = panel.minSize.width
+            panel.setFrame(frame, display: false)
         }
     }
 
@@ -185,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         menu.delegate = self
 
         showItem = NSMenuItem(title: "メモを隠す", action: #selector(toggleShow(_:)), keyEquivalent: "")
+        previewItem = NSMenuItem(title: "プレビューで見る（⌘E）", action: #selector(toggleMode(_:)), keyEquivalent: "")
         followItem = NSMenuItem(title: "常についてくる（全デスクトップ・フルスクリーン）", action: #selector(toggleFollow(_:)), keyEquivalent: "")
         screenItem = NSMenuItem(title: "マウスのある画面へ移動する", action: #selector(toggleFollowScreen(_:)), keyEquivalent: "")
         onTopItem = NSMenuItem(title: "常に前面に表示", action: #selector(toggleOnTop(_:)), keyEquivalent: "")
@@ -195,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         let quit = NSMenuItem(title: "終了", action: #selector(quitApp(_:)), keyEquivalent: "q")
 
         let groups: [[NSMenuItem]] = [
-            [showItem],
+            [showItem, previewItem],
             [followItem, screenItem, onTopItem],
             [bigger, smaller],
             [openFolder, quit],
@@ -245,6 +296,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         screenItem?.isEnabled = follow
         followCheck?.state = follow ? .on : .off
         onTopCheck?.state = onTop ? .on : .off
+        previewItem?.state = previewMode ? .on : .off
+        modeControl?.selectedSegment = previewMode ? 1 : 0
     }
 
     // MARK: ボタン・メニューの動作
@@ -286,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     func setFont(_ size: CGFloat) {
         fontSize = min(max(size, 10), 40)
         textView.font = NSFont.systemFont(ofSize: fontSize)
+        if previewMode { reloadPreview() }
     }
 
     @objc func openSaveFolder(_ sender: Any?) {
@@ -302,6 +356,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         saveText()
         panel.orderOut(nil)
         return false
+    }
+
+    // MARK: 編集 ⇄ プレビュー
+
+    @objc func toggleMode(_ sender: Any?) {
+        previewMode = !previewMode
+        applyMode()
+    }
+
+    @objc func modeChanged(_ sender: NSSegmentedControl) {
+        previewMode = sender.selectedSegment == 1
+        applyMode()
+    }
+
+    func applyMode() {
+        if previewMode {
+            saveText()
+            reloadPreview()
+            textScroll.isHidden = true
+            webView.isHidden = false
+            panel.makeFirstResponder(webView)
+        } else {
+            webView.isHidden = true
+            textScroll.isHidden = false
+            panel.makeFirstResponder(textView)
+        }
+        updateControls()
+    }
+
+    func reloadPreview() {
+        let html = Markdown.page(body: Markdown.toHTML(textView.string), fontSize: fontSize)
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    /// プレビューのリンクは、いつものブラウザで開く
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     // MARK: 画面（ディスプレイ）をまたいでついてくる
@@ -342,7 +439,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     // MARK: 自動保存
 
     func loadText() -> String {
-        (try? String(contentsOf: saveURL, encoding: .utf8)) ?? ""
+        if let text = try? String(contentsOf: saveURL, encoding: .utf8) {
+            return text
+        }
+        // 前のバージョンのメモ（memo.txt）を引き継ぐ。memo.txt はそのまま残す
+        return (try? String(contentsOf: oldSaveURL, encoding: .utf8)) ?? ""
     }
 
     func textDidChange(_ notification: Notification) {
