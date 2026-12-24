@@ -27,22 +27,9 @@ final class MemoPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// トラックパッドのピンチ（2本指で広げる・つまむ）で文字の大きさを変える
-    private var pinchAmount: CGFloat = 0
-    private let pinchStep: CGFloat = 0.06
-
+    /// ピンチや ⌘+スクロールがここまで届いたときの予備（ふだんは AppDelegate の監視で先に処理される）
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .magnify {
-            if event.phase == .began { pinchAmount = 0 }
-            pinchAmount += event.magnification
-            while pinchAmount >= pinchStep {
-                pinchAmount -= pinchStep
-                _ = NSApp.sendAction(#selector(AppDelegate.fontStepUp(_:)), to: NSApp.delegate, from: self)
-            }
-            while pinchAmount <= -pinchStep {
-                pinchAmount += pinchStep
-                _ = NSApp.sendAction(#selector(AppDelegate.fontStepDown(_:)), to: NSApp.delegate, from: self)
-            }
+        if let app = NSApp.delegate as? AppDelegate, app.handleZoomEvent(event) {
             return
         }
         super.sendEvent(event)
@@ -102,6 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var onTopCheck: NSButton!
 
     var screenTimer: Timer?
+    var zoomMonitor: Any?
+    var globalPinchMonitor: Any?
+    var pinchAmount: CGFloat = 0
+    var scrollZoomAmount: CGFloat = 0
+    let pinchStep: CGFloat = 0.04      // ピンチの量がこれだけたまるごとに 1 ポイント変える
+    let scrollZoomStep: CGFloat = 30   // ⌘+スクロールの量（トラックパッド）
     let defaults = UserDefaults.standard
 
     // 設定（Mac を再起動しても残る）
@@ -154,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         buildStatusItem()
         applySettings()
         applyMode()
+        installZoomMonitor()
         showPanel()
     }
 
@@ -376,9 +370,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     @objc func fontBigger(_ sender: Any?) { setFont(fontSize + 2) }
     @objc func fontSmaller(_ sender: Any?) { setFont(fontSize - 2) }
     @objc func fontReset(_ sender: Any?) { setFont(defaultFontSize) }
-    // ピンチ用（1ポイントずつ）
-    @objc func fontStepUp(_ sender: Any?) { setFont(fontSize + 1) }
-    @objc func fontStepDown(_ sender: Any?) { setFont(fontSize - 1) }
+
+    // MARK: ピンチ・⌘+スクロールで拡大縮小
+
+    /// メモのウィンドウに来たピンチや ⌘+スクロールを、文字やプレビューより先に受け取る
+    func installZoomMonitor() {
+        zoomMonitor = NSEvent.addLocalMonitorForEvents(matching: [.magnify, .scrollWheel]) { [weak self] event in
+            guard let self = self else { return event }
+            return self.handleZoomEvent(event) ? nil : event
+        }
+        // このメモは他のアプリを前面にしたまま使えるようにしているため、
+        // ピンチは前面のアプリに届き、メモには届かない。
+        // そこで、ピンチの指がメモの上にあるときは、前面のアプリに届いたピンチを見て拡大縮小する。
+        globalPinchMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.magnify]) { [weak self] event in
+            guard let self = self, self.panel.isVisible,
+                  NSMouseInRect(NSEvent.mouseLocation, self.panel.frame, false) else { return }
+            self.applyPinch(event)
+        }
+    }
+
+    func applyPinch(_ event: NSEvent) {
+        if event.phase == .began { pinchAmount = 0 }
+        pinchAmount += event.magnification
+        let steps = (pinchAmount / pinchStep).rounded(.towardZero)
+        if steps != 0 {
+            pinchAmount -= steps * pinchStep
+            setFont(fontSize + steps)
+        }
+    }
+
+    /// 拡大縮小に使ったら true
+    func handleZoomEvent(_ event: NSEvent) -> Bool {
+        guard let window = event.window, window === panel else { return false }
+        switch event.type {
+        case .magnify:
+            // トラックパッドで2本指を広げる・つまむ
+            applyPinch(event)
+            return true
+        case .scrollWheel:
+            // ⌘ を押しながらスクロール（上・奥へで大きく）。マウスのホイールでも使える
+            guard event.modifierFlags.contains(.command) else { return false }
+            var delta = event.scrollingDeltaY
+            if event.isDirectionInvertedFromDevice { delta = -delta }
+            let step: CGFloat = event.hasPreciseScrollingDeltas ? scrollZoomStep : 1
+            scrollZoomAmount += delta
+            let steps = (scrollZoomAmount / step).rounded(.towardZero)
+            if steps != 0 {
+                scrollZoomAmount -= steps * step
+                setFont(fontSize + steps)
+            }
+            return true
+        default:
+            return false
+        }
+    }
 
     @objc func toggleAssist(_ sender: Any?) {
         markdownAssist = !markdownAssist
