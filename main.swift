@@ -13,7 +13,10 @@ enum Keys {
     static let followScreen = "followMouseScreen" // マウスのある画面（ディスプレイ）へ移動
     static let fontSize = "fontSize"
     static let previewMode = "previewMode"      // プレビュー表示中かどうか
+    static let markdownAssist = "markdownAssist" // 編集中の Markdown 入力補助
 }
+
+let defaultFontSize: CGFloat = 15
 
 func clamp01(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
 
@@ -37,6 +40,13 @@ final class MemoPanel: NSPanel {
             case "z":
                 let action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
                 return NSApp.sendAction(action, to: nil, from: self)
+            case "+", "=", ";":
+                // ⌘+ で文字を大きく（日本語キーボードの ⌘; / ⌘⇧; も）
+                return NSApp.sendAction(#selector(AppDelegate.fontBigger(_:)), to: NSApp.delegate, from: self)
+            case "-":
+                return NSApp.sendAction(#selector(AppDelegate.fontSmaller(_:)), to: NSApp.delegate, from: self)
+            case "0":
+                return NSApp.sendAction(#selector(AppDelegate.fontReset(_:)), to: NSApp.delegate, from: self)
             case "e":
                 // ⌘E で 編集 ⇄ プレビュー
                 return NSApp.sendAction(#selector(AppDelegate.toggleMode(_:)), to: NSApp.delegate, from: self)
@@ -61,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var modeControl: NSSegmentedControl!
     var statusItem: NSStatusItem!
     var previewItem: NSMenuItem!
+    var assistItem: NSMenuItem!
 
     var showItem: NSMenuItem!
     var followItem: NSMenuItem!
@@ -89,6 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         get { defaults.bool(forKey: Keys.previewMode) }
         set { defaults.set(newValue, forKey: Keys.previewMode) }
     }
+    var markdownAssist: Bool {
+        get { defaults.bool(forKey: Keys.markdownAssist) }
+        set { defaults.set(newValue, forKey: Keys.markdownAssist) }
+    }
     var fontSize: CGFloat {
         get { CGFloat(defaults.double(forKey: Keys.fontSize)) }
         set { defaults.set(Double(newValue), forKey: Keys.fontSize) }
@@ -110,7 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             Keys.follow: true,
             Keys.onTop: true,
             Keys.followScreen: true,
-            Keys.fontSize: 15.0,
+            Keys.fontSize: Double(defaultFontSize),
+            Keys.markdownAssist: true,
             Keys.previewMode: false,
         ])
         buildPanel()
@@ -240,15 +256,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         screenItem = NSMenuItem(title: "マウスのある画面へ移動する", action: #selector(toggleFollowScreen(_:)), keyEquivalent: "")
         onTopItem = NSMenuItem(title: "常に前面に表示", action: #selector(toggleOnTop(_:)), keyEquivalent: "")
         screenItem.indentationLevel = 1
-        let bigger = NSMenuItem(title: "文字を大きく", action: #selector(fontBigger(_:)), keyEquivalent: "")
-        let smaller = NSMenuItem(title: "文字を小さく", action: #selector(fontSmaller(_:)), keyEquivalent: "")
+        assistItem = NSMenuItem(title: "Markdownの入力補助（箇条書きを続けるなど）", action: #selector(toggleAssist(_:)), keyEquivalent: "")
+        let bigger = NSMenuItem(title: "文字を大きく（⌘+）", action: #selector(fontBigger(_:)), keyEquivalent: "")
+        let smaller = NSMenuItem(title: "文字を小さく（⌘−）", action: #selector(fontSmaller(_:)), keyEquivalent: "")
+        let resetFont = NSMenuItem(title: "文字の大きさを戻す（⌘0）", action: #selector(fontReset(_:)), keyEquivalent: "")
         let openFolder = NSMenuItem(title: "保存場所を開く", action: #selector(openSaveFolder(_:)), keyEquivalent: "")
         let quit = NSMenuItem(title: "終了", action: #selector(quitApp(_:)), keyEquivalent: "q")
 
         let groups: [[NSMenuItem]] = [
-            [showItem, previewItem],
+            [showItem, previewItem, assistItem],
             [followItem, screenItem, onTopItem],
-            [bigger, smaller],
+            [bigger, smaller, resetFont],
             [openFolder, quit],
         ]
         for (index, group) in groups.enumerated() {
@@ -297,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         followCheck?.state = follow ? .on : .off
         onTopCheck?.state = onTop ? .on : .off
         previewItem?.state = previewMode ? .on : .off
+        assistItem?.state = markdownAssist ? .on : .off
         modeControl?.selectedSegment = previewMode ? 1 : 0
     }
 
@@ -335,6 +354,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     @objc func fontBigger(_ sender: Any?) { setFont(fontSize + 2) }
     @objc func fontSmaller(_ sender: Any?) { setFont(fontSize - 2) }
+    @objc func fontReset(_ sender: Any?) { setFont(defaultFontSize) }
+
+    @objc func toggleAssist(_ sender: Any?) {
+        markdownAssist = !markdownAssist
+        updateControls()
+    }
 
     func setFont(_ size: CGFloat) {
         fontSize = min(max(size, 10), 40)
@@ -444,6 +469,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         }
         // 前のバージョンのメモ（memo.txt）を引き継ぐ。memo.txt はそのまま残す
         return (try? String(contentsOf: oldSaveURL, encoding: .utf8)) ?? ""
+    }
+
+    /// Enter / Tab / Shift+Tab を Markdown 入力補助に回す（MarkdownEditing.swift）
+    func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard markdownAssist else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            return MarkdownEditing.handleNewline(in: textView)
+        case #selector(NSResponder.insertTab(_:)):
+            return MarkdownEditing.shiftLines(in: textView, outdent: false)
+        case #selector(NSResponder.insertBacktab(_:)):
+            return MarkdownEditing.shiftLines(in: textView, outdent: true)
+        default:
+            return false
+        }
     }
 
     func textDidChange(_ notification: Notification) {
