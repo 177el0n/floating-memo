@@ -1,6 +1,7 @@
 // FloatingMemo — どのデスクトップ・フルスクリーンにもついてくる、前面固定できるメモ
 // メモは何枚でも開けます。Markdown で書いて、プレビューで見られます。
-// Markdown の変換は Markdown.swift、編集中の入力補助は MarkdownEditing.swift。
+// Markdown の変換は Markdown.swift、編集中の入力補助は MarkdownEditing.swift、
+// 編集画面の色分けは MarkdownHighlighter.swift。
 // ビルド方法は README.md / build.sh を見てください。
 
 import AppKit
@@ -14,6 +15,7 @@ enum Keys {
     static let followScreen = "followMouseScreen" // マウスのある画面（ディスプレイ）へ移動
     static let fontSize = "fontSize"
     static let markdownAssist = "markdownAssist"  // 編集中の Markdown 入力補助
+    static let syntaxColors = "syntaxColors"      // 編集画面の色分け
     static let memos = "memos"                    // メモの一覧（id・表示中か・プレビューか・位置の保存名）
     static let previewMode = "previewMode"        // 前のバージョンの設定（1枚目のメモに引き継ぐ）
 }
@@ -144,6 +146,7 @@ final class MemoController: NSObject, NSTextViewDelegate, NSWindowDelegate, WKNa
         textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.string = load()
         textView.delegate = self
+        highlightNow()
 
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
@@ -342,8 +345,30 @@ final class MemoController: NSObject, NSTextViewDelegate, NSWindowDelegate, WKNa
         }
     }
 
+    // MARK: 色分け
+
+    /// 入力のたびに色分けし直すと重いので、手が止まった少しあとにまとめて行う
+    func scheduleHighlight() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(highlightNow), object: nil)
+        perform(#selector(highlightNow), with: nil, afterDelay: 0.15)
+    }
+
+    @objc func highlightNow() {
+        // 日本語入力の変換中は触らず、確定してから色を付ける
+        if textView.hasMarkedText() {
+            scheduleHighlight()
+            return
+        }
+        if app?.syntaxColors ?? true {
+            MarkdownHighlighter.apply(to: textView)
+        } else {
+            MarkdownHighlighter.clear(textView)
+        }
+    }
+
     func textDidChange(_ notification: Notification) {
         updateTitle()
+        scheduleHighlight()
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(saveNow), object: nil)
         perform(#selector(saveNow), with: nil, afterDelay: 0.5)
     }
@@ -376,6 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var screenItem: NSMenuItem!
     var onTopItem: NSMenuItem!
     var assistItem: NSMenuItem!
+    var colorsItem: NSMenuItem!
 
     var screenTimer: Timer?
     let defaults = UserDefaults.standard
@@ -396,6 +422,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var markdownAssist: Bool {
         get { defaults.bool(forKey: Keys.markdownAssist) }
         set { defaults.set(newValue, forKey: Keys.markdownAssist) }
+    }
+    var syntaxColors: Bool {
+        get { defaults.bool(forKey: Keys.syntaxColors) }
+        set { defaults.set(newValue, forKey: Keys.syntaxColors) }
     }
     var fontSize: CGFloat {
         get { CGFloat(defaults.double(forKey: Keys.fontSize)) }
@@ -423,6 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Keys.followScreen: true,
             Keys.fontSize: Double(defaultFontSize),
             Keys.markdownAssist: true,
+            Keys.syntaxColors: true,
             Keys.previewMode: false,
         ])
         buildStatusItem()
@@ -575,6 +606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let showAllItem = NSMenuItem(title: "すべて表示", action: #selector(showAll(_:)), keyEquivalent: "")
         let hideAllItem = NSMenuItem(title: "すべて隠す", action: #selector(hideAll(_:)), keyEquivalent: "")
         assistItem = NSMenuItem(title: "Markdownの入力補助（箇条書きを続けるなど）", action: #selector(toggleAssist(_:)), keyEquivalent: "")
+        colorsItem = NSMenuItem(title: "編集画面の色分け", action: #selector(toggleColors(_:)), keyEquivalent: "")
         followItem = NSMenuItem(title: "常についてくる（全デスクトップ・フルスクリーン）", action: #selector(toggleFollow(_:)), keyEquivalent: "")
         screenItem = NSMenuItem(title: "マウスのある画面へ移動する", action: #selector(toggleFollowScreen(_:)), keyEquivalent: "")
         screenItem.indentationLevel = 1
@@ -589,7 +621,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let groups: [[NSMenuItem]] = [
             [newItem, listItem, showAllItem, hideAllItem],
-            [assistItem],
+            [assistItem, colorsItem],
             [followItem, screenItem, onTopItem],
             [bigger, smaller, resetFont],
             [deleteItem, openFolder, quit],
@@ -647,6 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         screenItem?.state = followScreen ? .on : .off
         screenItem?.isEnabled = follow
         assistItem?.state = markdownAssist ? .on : .off
+        colorsItem?.state = syntaxColors ? .on : .off
     }
 
     // MARK: ボタン・メニューの動作
@@ -668,6 +701,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func toggleAssist(_ sender: Any?) {
         markdownAssist = !markdownAssist
+        updateControls()
+    }
+
+    @objc func toggleColors(_ sender: Any?) {
+        syntaxColors = !syntaxColors
+        memos.forEach { $0.highlightNow() }
         updateControls()
     }
 

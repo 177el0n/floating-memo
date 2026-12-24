@@ -14,7 +14,7 @@ rm -rf ./FloatingMemo.app
 mkdir -p ./FloatingMemo.app/Contents/MacOS
 
 echo "2/4 コンパイルしています…（1分ほどかかることがあります）"
-swiftc -O -o ./FloatingMemo.app/Contents/MacOS/FloatingMemo main.swift Markdown.swift MarkdownEditing.swift -framework AppKit -framework WebKit
+swiftc -O -o ./FloatingMemo.app/Contents/MacOS/FloatingMemo main.swift Markdown.swift MarkdownEditing.swift MarkdownHighlighter.swift -framework AppKit -framework WebKit
 
 echo "3/4 アプリ情報を書き込んでいます…"
 cat > ./FloatingMemo.app/Contents/Info.plist <<'PLIST'
@@ -27,8 +27,8 @@ cat > ./FloatingMemo.app/Contents/Info.plist <<'PLIST'
   <key>CFBundleExecutable</key><string>FloatingMemo</string>
   <key>CFBundleIdentifier</key><string>local.floatingmemo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.0</string>
-  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleShortVersionString</key><string>2.1</string>
+  <key>CFBundleVersion</key><string>7</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
