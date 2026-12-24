@@ -16,11 +16,28 @@ enum MarkdownHighlighter {
         try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
     }
 
+    /// ライト / ダークで色を変える
+    static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor {
+        NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+    }
+
+    // 色（ライトでもダークでも読みやすい濃さにしている。VS Code の既定テーマの色味を参考）
+    static let headingColor = dynamic(light: rgb(0, 140, 190), dark: rgb(79, 193, 255))    // 水色
+    static let emphasisColor = NSColor.systemBlue                                          // 青
+    static let codeColor = dynamic(light: rgb(128, 0, 32), dark: rgb(230, 110, 140))      // ワインレッド
+    static let linkColor = NSColor.systemOrange                                            // オレンジ
+
     /// 長すぎるメモは色分けしない（重くならないように）
     static let maxLength = 300_000
 
     static let codeAttributes: [NSAttributedString.Key: Any] = [
-        .foregroundColor: NSColor.systemRed,
+        .foregroundColor: codeColor,
         .backgroundColor: NSColor.quaternaryLabelColor,
     ]
 
@@ -28,7 +45,7 @@ enum MarkdownHighlighter {
     static let rules: [Rule] = [
         // 見出し  # 見出し
         Rule(regex: re("^#{1,6}(?:[ \\t].*)?$"), group: 0,
-             attributes: [.foregroundColor: NSColor.systemBlue]),
+             attributes: [.foregroundColor: headingColor]),
         // 引用  > 文
         Rule(regex: re("^[ \\t]*>.*$"), group: 0,
              attributes: [.foregroundColor: NSColor.systemGreen]),
@@ -53,20 +70,20 @@ enum MarkdownHighlighter {
              attributes: [:]),
         // 太字  **太字**  __太字__
         Rule(regex: re("\\*\\*[^*\\n]+?\\*\\*|__[^_\\n]+?__"), group: 0,
-             attributes: [.foregroundColor: NSColor.systemOrange]),
+             attributes: [.foregroundColor: emphasisColor]),
         // 斜体  *斜体*
         Rule(regex: re("(?<![*\\w])\\*(?![\\s*])[^*\\n]+?(?<![\\s*])\\*(?![*\\w])"), group: 0,
-             attributes: [.foregroundColor: NSColor.systemOrange]),
+             attributes: [.foregroundColor: emphasisColor]),
         // 取り消し線  ~~線~~
         Rule(regex: re("~~[^~\\n]+?~~"), group: 0,
              attributes: [.foregroundColor: NSColor.secondaryLabelColor,
                           .strikethroughStyle: NSUnderlineStyle.single.rawValue]),
         // リンク  [文字](URL)
         Rule(regex: re("\\[[^\\]\\n]+\\]\\([^)\\s]+\\)"), group: 0,
-             attributes: [.foregroundColor: NSColor.systemTeal]),
+             attributes: [.foregroundColor: linkColor]),
         // そのまま書いた URL
         Rule(regex: re("https?://[^\\s<>()]+"), group: 0,
-             attributes: [.foregroundColor: NSColor.systemTeal,
+             attributes: [.foregroundColor: linkColor,
                           .underlineStyle: NSUnderlineStyle.single.rawValue]),
         // インラインコード  `コード`
         Rule(regex: re("`[^`\\n]+`"), group: 0,
