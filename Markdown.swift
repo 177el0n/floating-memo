@@ -1,16 +1,27 @@
 // Markdown をプレビュー用の HTML に変換する（外部ライブラリなし）
-// 対応: 見出し / 箇条書き・番号付き（入れ子）/ チェックボックス / 引用 / コードブロック /
+// 対応: 見出し / 箇条書き・番号付き（入れ子）/ チェックボックス（押せる）/ 引用 / コードブロック /
 //       表 / 区切り線 / 太字・斜体・取り消し線 / インラインコード / リンク
 
 import Foundation
 
 enum Markdown {
 
+    /// チェックボックスを押したときのリンク（memotask:番号）。番号は上から何番目のチェック項目か
+    static let taskScheme = "memotask"
+    static let taskMarker = "\u{2}TASK\u{2}"
+
     /// メモ全体を HTML の本文に変換する
     static func toHTML(_ source: String) -> String {
         let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
-        return renderBlocks(lines)
+        let html = renderBlocks(lines)
+        // チェックボックスに上から順に番号を振る
+        let parts = html.components(separatedBy: taskMarker)
+        var numbered = parts[0]
+        for (index, part) in parts.dropFirst().enumerated() {
+            numbered += String(index) + part
+        }
+        return numbered
     }
 
     // MARK: - ブロック（行単位）
@@ -197,10 +208,12 @@ enum Markdown {
     static func listItemHTML(_ text: String) -> String {
         let lower = text.lowercased()
         if lower.hasPrefix("[ ] ") || lower == "[ ]" {
-            return "<li class=\"task\"><input type=\"checkbox\" disabled> " + inline(String(text.dropFirst(3)))
+            return "<li class=\"task\"><a class=\"box\" href=\"\(taskScheme):\(taskMarker)\" title=\"押すと済みにします\"></a> "
+                + "<span>" + inline(String(text.dropFirst(3))) + "</span>"
         }
         if lower.hasPrefix("[x] ") || lower == "[x]" {
-            return "<li class=\"task done\"><input type=\"checkbox\" checked disabled> " + inline(String(text.dropFirst(3)))
+            return "<li class=\"task done\"><a class=\"box checked\" href=\"\(taskScheme):\(taskMarker)\" title=\"押すと未完了に戻します\"></a> "
+                + "<span>" + inline(String(text.dropFirst(3))) + "</span>"
         }
         return "<li>" + inline(text)
     }
@@ -285,8 +298,14 @@ enum Markdown {
         p { margin: 0 0 .7em; }
         ul, ol { margin: 0 0 .7em; padding-left: 1.5em; }
         li.task { list-style: none; margin-left: -1.3em; }
-        li.task input { margin-right: .3em; }
-        li.done { color: gray; text-decoration: line-through; }
+        li.done > span { color: gray; text-decoration: line-through; }
+        a.box { display: inline-block; width: .9em; height: .9em; margin-right: .3em; vertical-align: -0.1em;
+                border: 1.5px solid #9aa2ad; border-radius: 3px; text-decoration: none; position: relative;
+                cursor: pointer; box-sizing: border-box; }
+        a.box:hover { border-color: #2f7cf6; }
+        a.box.checked { background: #2f7cf6; border-color: #2f7cf6; }
+        a.box.checked::after { content: ""; position: absolute; left: .25em; top: .06em; width: .22em; height: .45em;
+                border: solid #fff; border-width: 0 .12em .12em 0; transform: rotate(45deg); }
         code { font-family: ui-monospace, Menlo, monospace; font-size: .9em;
                background: rgba(127,127,127,.15); padding: .1em .3em; border-radius: 4px; }
         pre { background: rgba(127,127,127,.12); padding: .7em; border-radius: 6px; overflow-x: auto; }

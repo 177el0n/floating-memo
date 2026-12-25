@@ -293,15 +293,78 @@ final class MemoController: NSObject, NSTextViewDelegate, NSWindowDelegate, WKNa
         webView.loadHTMLString(html, baseURL: nil)
     }
 
-    /// プレビューのリンクは、いつものブラウザで開く
+    /// プレビューのリンク: チェックボックスなら済み / 未完了を切り替え、それ以外はいつものブラウザで開く
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-            NSWorkspace.shared.open(url)
+            if url.scheme == Markdown.taskScheme {
+                let number = url.absoluteString.dropFirst(Markdown.taskScheme.count + 1)
+                if let index = Int(number) {
+                    toggleTask(index: index)
+                }
+            } else {
+                NSWorkspace.shared.open(url)
+            }
             decisionHandler(.cancel)
             return
         }
         decisionHandler(.allow)
+    }
+
+    // MARK: プレビューのチェックボックス
+
+    /// チェック項目の行（引用の中も含む）。かっこの中の 1 文字を取り出す
+    static let taskLineRegex = try! NSRegularExpression(
+        pattern: "^(?:[ \\t]*>[ \\t]?)*[ \\t]*(?:[-*+]|\\d+[.)])[ \\t]+\\[([ xX])\\](?:[ \\t]|$)")
+
+    /// 上から index 番目のチェック項目の [ ] と [x] を入れ替えて保存する（⌘Z で戻せる）
+    func toggleTask(index: Int) {
+        let ns = textView.string as NSString
+        var position = 0
+        var count = 0
+        var inFence = false
+        while position < ns.length {
+            let lineRange = ns.lineRange(for: NSRange(location: position, length: 0))
+            position = NSMaxRange(lineRange)
+            let line = ns.substring(with: lineRange)
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                inFence.toggle()
+                continue
+            }
+            if inFence { continue }
+            let lineNS = line as NSString
+            guard let match = MemoController.taskLineRegex.firstMatch(
+                in: line, range: NSRange(location: 0, length: lineNS.length)) else { continue }
+            if count == index {
+                let mark = match.range(at: 1)
+                let replacement = lineNS.substring(with: mark) == " " ? "x" : " "
+                let target = NSRange(location: lineRange.location + mark.location, length: 1)
+                let selection = textView.selectedRange()
+                MarkdownEditing.replace(textView, target, with: replacement, select: selection)
+                saveNow()
+                reloadPreviewKeepingScroll()
+                return
+            }
+            count += 1
+        }
+    }
+
+    /// 表示し直しても、見ていた位置にとどまる
+    var pendingScrollY: Double?
+
+    func reloadPreviewKeepingScroll() {
+        webView.evaluateJavaScript("window.scrollY") { [weak self] result, _ in
+            guard let self = self else { return }
+            self.pendingScrollY = (result as? NSNumber)?.doubleValue
+            self.reloadPreview()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let y = pendingScrollY {
+            pendingScrollY = nil
+            webView.evaluateJavaScript("window.scrollTo(0, \(y))", completionHandler: nil)
+        }
     }
 
     // MARK: タイトル（1行目から作る）
