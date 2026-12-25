@@ -313,40 +313,13 @@ final class MemoController: NSObject, NSTextViewDelegate, NSWindowDelegate, WKNa
 
     // MARK: プレビューのチェックボックス
 
-    /// チェック項目の行（引用の中も含む）。かっこの中の 1 文字を取り出す
-    static let taskLineRegex = try! NSRegularExpression(
-        pattern: "^(?:[ \\t]*>[ \\t]?)*[ \\t]*(?:[-*+]|\\d+[.)])[ \\t]+\\[([ xX])\\](?:[ \\t]|$)")
-
     /// 上から index 番目のチェック項目の [ ] と [x] を入れ替えて保存する（⌘Z で戻せる）
     func toggleTask(index: Int) {
-        let ns = textView.string as NSString
-        var position = 0
-        var count = 0
-        var inFence = false
-        while position < ns.length {
-            let lineRange = ns.lineRange(for: NSRange(location: position, length: 0))
-            position = NSMaxRange(lineRange)
-            let line = ns.substring(with: lineRange)
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                inFence.toggle()
-                continue
-            }
-            if inFence { continue }
-            let lineNS = line as NSString
-            guard let match = MemoController.taskLineRegex.firstMatch(
-                in: line, range: NSRange(location: 0, length: lineNS.length)) else { continue }
-            if count == index {
-                let mark = match.range(at: 1)
-                let replacement = lineNS.substring(with: mark) == " " ? "x" : " "
-                let target = NSRange(location: lineRange.location + mark.location, length: 1)
-                let selection = textView.selectedRange()
-                MarkdownEditing.replace(textView, target, with: replacement, select: selection)
-                saveNow()
-                reloadPreviewKeepingScroll()
-                return
-            }
-            count += 1
-        }
+        guard let change = Markdown.taskToggle(in: textView.string, index: index) else { return }
+        let selection = textView.selectedRange()
+        MarkdownEditing.replace(textView, change.range, with: change.replacement, select: selection)
+        saveNow()
+        reloadPreviewKeepingScroll()
     }
 
     /// 表示し直しても、見ていた位置にとどまる

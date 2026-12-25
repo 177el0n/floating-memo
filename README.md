@@ -87,6 +87,31 @@ Markdown で書いて、プレビューで見やすく表示できます。文�
 pkill FloatingMemo; cd ~/FloatingMemo && git pull && bash build.sh && open ./FloatingMemo.app
 ```
 
+## ブランチとテスト（作る人向け）
+
+- **main（製品用）**: 動くと確認できた版だけを置きます。ふだんはこちらを使います（上の更新コマンドのまま）。
+- **develop（作業用）**: 新しい変更はまずここに入れます。GitHub に送るたびに、Mac の環境でアプリのビルドとテストが自動で走ります（`.github/workflows/ci.yml`）。テストが通り、実際の Mac で確認できたものだけを main に取り込みます。
+
+develop の版を試すとき:
+
+```
+pkill FloatingMemo; cd ~/FloatingMemo && git fetch && git checkout develop && git pull && bash build.sh && open ./FloatingMemo.app
+```
+
+main に戻すとき:
+
+```
+pkill FloatingMemo; cd ~/FloatingMemo && git checkout main && git pull && bash build.sh && open ./FloatingMemo.app
+```
+
+テストを自分の Mac で動かすとき（`Tests` フォルダ。`build.sh` ではビルドしないので、アプリには入りません）:
+
+```
+cd ~/FloatingMemo && bash Tests/run-tests.sh
+```
+
+テストで確かめていること: Markdown の変換（見出し・太字・リンク・表・コードなど）、プレビューのチェックボックスの番号と切り替え、Enter でリストが続く・Tab で字下げ、編集画面の色分け。フルスクリーンについてくるかなど画面の動きは、テストでは確かめられないので実際の Mac で確認します。
+
 ## 作り直すとき
 
 コードを変えたら、メニューバーから FloatingMemo を「終了」してから、もう一度 `bash build.sh` を実行します。

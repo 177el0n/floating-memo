@@ -1,2 +1,3 @@
 FloatingMemo.app/
 .DS_Store
+.build-tests/

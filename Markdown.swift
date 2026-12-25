@@ -218,6 +218,51 @@ enum Markdown {
         return "<li>" + inline(text)
     }
 
+    // MARK: - チェック項目の切り替え（プレビューのチェックボックス用）
+
+    /// チェック項目の行（引用の中も含む）。かっこの中の 1 文字を取り出す
+    static let taskLineRegex = try! NSRegularExpression(
+        pattern: "^(?:[ \\t]*>[ \\t]?)*[ \\t]*(?:[-*+]|\\d+[.)])[ \\t]+\\[([ xX])\\](?:[ \\t]|$)")
+
+    /// チェック項目のかっこの中の位置を、上から順に返す（コードブロックの中は除く）
+    static func taskMarkRanges(in text: String) -> [NSRange] {
+        let ns = text as NSString
+        var ranges: [NSRange] = []
+        var position = 0
+        var inFence = false
+        while position < ns.length {
+            let lineRange = ns.lineRange(for: NSRange(location: position, length: 0))
+            position = NSMaxRange(lineRange)
+            let line = ns.substring(with: lineRange)
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                inFence.toggle()
+                continue
+            }
+            if inFence { continue }
+            let lineNS = line as NSString
+            guard let match = taskLineRegex.firstMatch(
+                in: line, range: NSRange(location: 0, length: lineNS.length)) else { continue }
+            let mark = match.range(at: 1)
+            ranges.append(NSRange(location: lineRange.location + mark.location, length: 1))
+        }
+        return ranges
+    }
+
+    /// 上から index 番目のチェック項目について、書き換える位置と新しい文字（" " ⇄ "x"）を返す
+    static func taskToggle(in text: String, index: Int) -> (range: NSRange, replacement: String)? {
+        let ranges = taskMarkRanges(in: text)
+        guard index >= 0, index < ranges.count else { return nil }
+        let range = ranges[index]
+        let current = (text as NSString).substring(with: range)
+        return (range, current == " " ? "x" : " ")
+    }
+
+    /// 文字列だけで切り替えた結果（テスト用）
+    static func toggledTask(in text: String, index: Int) -> String? {
+        guard let change = taskToggle(in: text, index: index) else { return nil }
+        return (text as NSString).replacingCharacters(in: change.range, with: change.replacement)
+    }
+
     // MARK: - 表
 
     static let separatorRegex = try! NSRegularExpression(
