@@ -105,7 +105,6 @@ func testTaskCheckboxes() {
 
 // MARK: - 編集中の入力補助
 
-@MainActor
 func makeTextView(_ text: String, cursorAtEnd: Bool = true) -> NSTextView {
     let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
     textView.isRichText = false
@@ -116,14 +115,12 @@ func makeTextView(_ text: String, cursorAtEnd: Bool = true) -> NSTextView {
     return textView
 }
 
-@MainActor
 func enter(_ text: String) -> (handled: Bool, result: String) {
     let textView = makeTextView(text)
     let handled = MarkdownEditing.handleNewline(in: textView)
     return (handled, textView.string)
 }
 
-@MainActor
 func testMarkdownEditing() {
     checkEqual(MarkdownEditing.prefix(of: "- a")?.next, "- ", "箇条書きの次の記号")
     checkEqual(MarkdownEditing.prefix(of: "* a")?.next, "* ", "* の箇条書き")
@@ -180,12 +177,10 @@ func testMarkdownEditing() {
 
 // MARK: - 色分け
 
-@MainActor
 func color(_ textView: NSTextView, at index: Int) -> NSColor? {
     textView.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
 }
 
-@MainActor
 func testHighlighter() {
     let text = "# 見出し\n**太字** `code` [リンク](https://a.com)\n- [x] 済み\n```\n**not**\n```"
     let textView = makeTextView(text)
