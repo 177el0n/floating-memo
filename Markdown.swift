@@ -209,11 +209,11 @@ enum Markdown {
         let lower = text.lowercased()
         if lower.hasPrefix("[ ] ") || lower == "[ ]" {
             return "<li class=\"task\"><a class=\"box\" href=\"\(taskScheme):\(taskMarker)\" title=\"押すと済みにします\"></a> "
-                + "<span>" + inline(String(text.dropFirst(3))) + "</span>"
+                + "<span>" + inline(String(text.dropFirst(3)).trimmingCharacters(in: .whitespaces)) + "</span>"
         }
         if lower.hasPrefix("[x] ") || lower == "[x]" {
             return "<li class=\"task done\"><a class=\"box checked\" href=\"\(taskScheme):\(taskMarker)\" title=\"押すと未完了に戻します\"></a> "
-                + "<span>" + inline(String(text.dropFirst(3))) + "</span>"
+                + "<span>" + inline(String(text.dropFirst(3)).trimmingCharacters(in: .whitespaces)) + "</span>"
         }
         return "<li>" + inline(text)
     }
